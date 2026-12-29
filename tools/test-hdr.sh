@@ -7,6 +7,7 @@ tmp="$(mktemp -d)"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT INT TERM
 cat > "$tmp/test.c" <<'EOF'
+#include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
 #include "sheen/hdr.h"
@@ -23,7 +24,7 @@ int main(void){
   if(sheen_hdr_p010_to_sdr_rgba(&src,&dst,SHEEN_TRANSFER_PQ,SHEEN_HDR_RANGE_FULL,100.0f)) return 1;
   if(dst.width!=2||dst.height!=2||dst.format!=SHEEN_PIXEL_RGBA8888||dst.pts!=99||dst.duration!=40)return 2;
   if(!dst.planes[0].data || dst.planes[0].size!=16)return 3;
-  if(sheen_hdr_p010_to_sdr_rgba(&src,&dst,SHEEN_TRANSFER_HLG,SHEEN_HDR_RANGE_FULL,100.0f)!=95)return 4;
+  if(sheen_hdr_p010_to_sdr_rgba(&src,&dst,SHEEN_TRANSFER_HLG,SHEEN_HDR_RANGE_FULL,100.0f)!=ENOTSUP)return 4;
   sheen_vision_frame_release(&dst);
   puts("hdr ok");
   return 0;

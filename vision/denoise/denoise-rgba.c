@@ -1,12 +1,14 @@
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include "sheen/denoise.h"
-static uint8_t avg3(const uint8_t *p0,const uint8_t *p1,const uint8_t *p2){return (uint8_t)(((unsigned)p0[0]+p1[0]+p2[0]+1)/3);}
 int sheen_denoise_rgba(sheen_vision_frame *f,uint8_t strength){
-    if(!f||strength>255)return 22;
+    if(!f)return 22;
     if(f->format!=SHEEN_PIXEL_RGBA8888&&f->format!=SHEEN_PIXEL_BGRA8888)return 95;
     if(sheen_vision_frame_validate(f))return 22;
     if(!strength)return 0;
-    size_t bytes=(size_t)f->planes[0].stride*f->planes[0].height;uint8_t *tmp=malloc(bytes);if(!tmp)return 12;
+    size_t bytes=(size_t)f->planes[0].stride*f->height;uint8_t *tmp=malloc(bytes);if(!tmp)return 12;
+    memcpy(tmp,f->planes[0].data,bytes); /* preserve row padding */
     for(uint32_t y=0;y<f->height;y++)for(uint32_t x=0;x<f->width;x++){
         uint8_t *o=tmp+(size_t)y*f->planes[0].stride+(size_t)x*4;
         for(int k=0;k<3;k++){

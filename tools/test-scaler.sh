@@ -11,7 +11,23 @@ cat > "$tmp/test.c" <<'EOF'
 #include <stdint.h>
 #include <string.h>
 #include "sheen/scaler.h"
+static int check_chroma(sheen_pixel_format format, unsigned bpp) {
+  uint8_t luma[8]={0}, uv[8]={11,12,21,22,31,32,41,42};
+  sheen_vision_frame src={.width=2,.height=2,.format=format,.plane_count=2,
+      .planes={{luma,sizeof(luma),2*bpp,2,2},{uv,sizeof(uv),2*bpp,2,1}}};
+  sheen_scaler *s=sheen_scaler_create(3,3,SHEEN_SCALE_NEAREST);
+  sheen_vision_frame dst={0};
+  if (!s || sheen_scaler_process(s,&src,&dst)) return 1;
+  if (sheen_vision_frame_validate(&dst) || dst.planes[1].stride!=4*bpp) return 2;
+  for (unsigned i=0; i<4; ++i)
+    if (memcmp(dst.planes[1].data+i*2*bpp,uv,2*bpp)) return 3;
+  sheen_vision_frame_free(&dst);
+  sheen_scaler_close(s);
+  return 0;
+}
 int main(void){
+  if(check_chroma(SHEEN_PIXEL_NV12,1))return 5;
+  if(check_chroma(SHEEN_PIXEL_P010,2))return 6;
   uint8_t srcbuf[16]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
   sheen_vision_frame src={.width=2,.height=2,.format=SHEEN_PIXEL_RGBA8888,.plane_count=1,.planes={{srcbuf,sizeof(srcbuf),8,2,2}},.pts=100};
   sheen_scaler *s=sheen_scaler_create(4,4,SHEEN_SCALE_NEAREST);if(!s)return 1;

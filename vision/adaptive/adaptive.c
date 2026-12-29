@@ -8,7 +8,7 @@ static int compatible(const sheen_adaptive_context *c,const sheen_adaptive_stage
 }
 
 int sheen_adaptive_add_stage(sheen_adaptive_context *c,const sheen_adaptive_stage *s) {
-    if(!c||!s||!s->id||!s->id[0]||c->stage_count>=SHEEN_ADAPTIVE_MAX_STAGES)
+    if(!c||!s||!s->id[0]||c->stage_count>=SHEEN_ADAPTIVE_MAX_STAGES)
         return EINVAL;
     c->stages[c->stage_count++]=*s;
     return 0;

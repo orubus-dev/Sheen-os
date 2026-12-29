@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include "../socket-compat.h"
 #include "sheen/mirror.h"
 
 struct sheen_mirror_receiver {
@@ -44,7 +45,7 @@ static int append_annexb(uint8_t *out, size_t cap, size_t *used,
 }
 
 sheen_mirror_receiver *sheen_mirror_open(uint16_t port) {
-    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    int fd = sheen_cast_socket(SOCK_DGRAM);
     if (fd < 0) return NULL;
 
     int one = 1;
@@ -53,7 +54,7 @@ sheen_mirror_receiver *sheen_mirror_open(uint16_t port) {
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_addr.s_addr = htonl(SHEEN_CAST_BIND_ADDRESS);
 
     if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         close(fd);

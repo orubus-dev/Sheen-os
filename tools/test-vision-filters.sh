@@ -14,6 +14,15 @@ cat > "$tmp/test.c" <<'EOF'
 #include "sheen/deblock.h"
 #include "sheen/sharpen.h"
 int main(void){
+  uint8_t padded[60]={0};
+  sheen_vision_frame g={.width=3,.height=3,.format=SHEEN_PIXEL_RGBA8888,.plane_count=1,
+                        .planes={{padded,sizeof(padded),20,3,3}}};
+  padded[44]=123;
+  padded[51]=255;
+  padded[59]=59;
+  if (sheen_deblock_rgba(&g,2,255) || padded[48]!=123) return 5;
+  if (sheen_denoise_rgba(&g,32) || sheen_sharpen_rgba(&g,64)) return 6;
+  if (padded[51]!=255 || padded[59]!=59) return 7;
   uint8_t p[4*4*4]; for(int i=0;i<64;i++) p[i]=(uint8_t)(i*3);
   sheen_vision_frame f={.width=4,.height=4,.format=SHEEN_PIXEL_RGBA8888,.plane_count=1,.planes={{p,sizeof(p),16,4,4}},.pts=7};
   if(sheen_denoise_rgba(&f,32))return 1;

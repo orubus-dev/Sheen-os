@@ -26,9 +26,21 @@ section_len=11+len(event)+4
 sec=fixed[:1]+bytes([0xb0|((section_len>>8)&0x0f),section_len&0xff])+fixed[3:]+event+b"\x00\x00\x00\x00"
 packet=bytes([0x47,0x40,0x12,0x10,0x00])+sec
 packet += bytes([0xff])*(188-len(packet))
-open(path,"wb").write(packet)
+# A split section starts behind an adaptation field and a nonzero pointer.
+first = bytes([0x47,0x40,0x12,0x30,169]) + bytes(169) + bytes([1,0]) + sec[:12]
+continuation = bytes([0x47,0,0x12,0x11]) + sec[12:]
+assert len(first) == 188
+# A new section pointer outside the payload must discard the partial section.
+invalid = bytes([0x47,0x40,0x12,0x10,255]).ljust(188, b'\xff')
+with open(path, "wb") as f:
+    f.write(first + invalid + continuation.ljust(188, b'\xff'))
+    f.write(first + continuation.ljust(188, b'\xff'))
+with open(path + '.single', 'wb') as f:
+    f.write(packet)
 PY
 "$tmp/epg-dvb" "$tmp/epg.ts" --dvb 7 > "$tmp/result.json"
+"$tmp/epg-dvb" "$tmp/epg.ts.single" --dvb 7 > "$tmp/single.json"
+cmp "$tmp/single.json" "$tmp/result.json"
 python3 - "$tmp/result.json" <<'PY'
 import json,sys
 x=json.load(open(sys.argv[1],encoding="utf-8"))

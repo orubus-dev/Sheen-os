@@ -6,9 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include "../socket-compat.h"
 #include "sheen/wfd.h"
 
 struct sheen_wfd_server {
@@ -57,8 +59,15 @@ static void handle_client(int fd,sheen_wfd_server *s) {
 
         char method[32]={0},uri[2048]={0},cseq[64]="0";
         sscanf(req,"%31s %2047s",method,uri);
-        const char *cp=strcasestr(req,"CSeq:");
-        if(cp) sscanf(cp+5," %63[^\r\n]",cseq);
+        const char *cp=req;
+        while ((cp=strstr(cp,"\r\n")) != NULL) {
+            cp += 2;
+            if (!strncmp(cp,"\r\n",2)) break;
+            if (!strncasecmp(cp,"CSeq:",5)) {
+                sscanf(cp+5," %63[0-9]",cseq);
+                break;
+            }
+        }
 
         if(!strcmp(method,"OPTIONS")) {
             const char extra[]="Public: OPTIONS, GET_PARAMETER, SET_PARAMETER, SETUP, PLAY, TEARDOWN\r\n";
@@ -112,14 +121,14 @@ sheen_wfd_server *sheen_wfd_start(const sheen_wfd_config *cfg) {
     if(!cfg || !cfg->rtsp_port || !cfg->rtp_port || !cfg->width || !cfg->height || !cfg->fps) return NULL;
     sheen_wfd_server *s=calloc(1,sizeof(*s));
     if(!s) return NULL;
-    s->fd=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);
+    s->fd=sheen_cast_socket(SOCK_STREAM);
     if(s->fd<0) { free(s); return NULL; }
     int one=1;
     setsockopt(s->fd,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
     struct sockaddr_in addr={0};
     addr.sin_family=AF_INET;
     addr.sin_port=htons(cfg->rtsp_port);
-    addr.sin_addr.s_addr=htonl(INADDR_ANY);
+    addr.sin_addr.s_addr=htonl(SHEEN_CAST_BIND_ADDRESS);
     if(bind(s->fd,(struct sockaddr *)&addr,sizeof(addr))<0 || listen(s->fd,8)<0) {
         close(s->fd); free(s); return NULL;
     }

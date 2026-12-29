@@ -18,6 +18,7 @@ static int alloc_frame(sheen_vision_frame *f,sheen_pixel_format format,uint32_t 
     memset(f,0,sizeof(*f));
     f->width=w;f->height=h;f->format=format;
     if(format==SHEEN_PIXEL_RGBA8888||format==SHEEN_PIXEL_BGRA8888){
+        if (w > UINT32_MAX/4 || h > SIZE_MAX/(w*4)) return EOVERFLOW;
         size_t bytes=(size_t)w*h*4;
         f->plane_count=1;
         f->planes[0].data=malloc(bytes);
@@ -25,14 +26,20 @@ static int alloc_frame(sheen_vision_frame *f,sheen_pixel_format format,uint32_t 
         f->planes[0].size=bytes;f->planes[0].stride=w*4;f->planes[0].width=w;f->planes[0].height=h;
     } else if(format==SHEEN_PIXEL_NV12||format==SHEEN_PIXEL_P010){
         size_t bpp=format==SHEEN_PIXEL_P010?2:1;
+        /* Interleaved chroma always has complete U/V pairs, even for odd luma widths. */
+        uint32_t uv_rows=h/2+h%2;
+        uint64_t uv_width=(uint64_t)w+w%2;
+        if (uv_width*bpp > UINT32_MAX || h > SIZE_MAX/(w*bpp) ||
+            uv_rows > SIZE_MAX/(uv_width*bpp)) return EOVERFLOW;
         size_t y=(size_t)w*h*bpp;
-        size_t uv=(size_t)w*((h+1)/2)*bpp;
+        size_t uv=(size_t)uv_width*uv_rows*bpp;
         f->plane_count=2;
         f->planes[0].data=malloc(y);
         f->planes[1].data=malloc(uv);
         if(!f->planes[0].data||!f->planes[1].data){sheen_vision_frame_free(f);return ENOMEM;}
         f->planes[0].size=y;f->planes[0].stride=w*bpp;f->planes[0].width=w;f->planes[0].height=h;
-        f->planes[1].size=uv;f->planes[1].stride=w*bpp;f->planes[1].width=w;f->planes[1].height=(h+1)/2;
+        f->planes[1].size=uv;f->planes[1].stride=(uint32_t)(uv_width*bpp);
+        f->planes[1].width=(uint32_t)uv_width;f->planes[1].height=uv_rows;
     } else return ENOTSUP;
     return 0;
 }
@@ -69,7 +76,8 @@ int sheen_scaler_process(sheen_scaler *s,const sheen_vision_frame *src,sheen_vis
         return 0;
     }
 
-    uint32_t sy_h=(src->height+1)/2, dy_h=(s->height+1)/2;
+    uint32_t sy_h=src->height/2+src->height%2, dy_h=s->height/2+s->height%2;
+    uint32_t src_pairs=src->width/2+src->width%2, dst_pairs=s->width/2+s->width%2;
     size_t bpp=src->format==SHEEN_PIXEL_P010?2:1;
     for(uint32_t y=0;y<s->height;y++){
         uint32_t sy=map_coord(s->height,src->height,y);
@@ -81,11 +89,10 @@ int sheen_scaler_process(sheen_scaler *s,const sheen_vision_frame *src,sheen_vis
     }
     for(uint32_t y=0;y<dy_h;y++){
         uint32_t sy=map_coord(dy_h,sy_h,y);
-        for(uint32_t x=0;x<s->width;x+=2){
-            uint32_t sx=map_coord(s->width,src->width,x);
-            size_t count=(x+1<s->width)?2:1;
-            memcpy(dst->planes[1].data+(size_t)y*dst->planes[1].stride+(size_t)x*bpp,
-                   src->planes[1].data+(size_t)sy*src->planes[1].stride+(size_t)sx*bpp,count*bpp);
+        for(uint32_t pair=0;pair<dst_pairs;pair++){
+            uint32_t sx=map_coord(dst_pairs,src_pairs,pair);
+            memcpy(dst->planes[1].data+(size_t)y*dst->planes[1].stride+(size_t)pair*2*bpp,
+                   src->planes[1].data+(size_t)sy*src->planes[1].stride+(size_t)sx*2*bpp,2*bpp);
         }
     }
     return 0;

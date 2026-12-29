@@ -9,30 +9,31 @@ struct sheen_vision_pipeline {
     size_t count;
 };
 
-static int plane_required(sheen_pixel_format f,size_t plane) {
-    switch(f) {
-        case SHEEN_PIXEL_NV12: return plane < 2;
-        case SHEEN_PIXEL_YUV420P: return plane < 3;
-        case SHEEN_PIXEL_P010: return plane < 2;
-        case SHEEN_PIXEL_RGBA8888:
-        case SHEEN_PIXEL_BGRA8888: return plane < 1;
-        default: return 0;
-    }
-}
 int sheen_vision_frame_validate(const sheen_vision_frame *f) {
-    if(!f || !f->width || !f->height || f->plane_count > SHEEN_VISION_MAX_PLANES)
-        return EINVAL;
-    for(size_t i=0;i<f->plane_count;i++) {
-        if(!plane_required(f->format,i)) return EINVAL;
-        if(!f->planes[i].data || !f->planes[i].size || !f->planes[i].stride)
+    if (!f || !f->width || !f->height) return EINVAL;
+    size_t planes;
+    switch (f->format) {
+        case SHEEN_PIXEL_RGBA8888:
+        case SHEEN_PIXEL_BGRA8888: planes = 1; break;
+        case SHEEN_PIXEL_NV12:
+        case SHEEN_PIXEL_P010: planes = 2; break;
+        case SHEEN_PIXEL_YUV420P: planes = 3; break;
+        default: return EINVAL;
+    }
+    if (f->plane_count != planes) return EINVAL;
+    for (size_t i = 0; i < planes; ++i) {
+        const sheen_frame_plane *p = &f->planes[i];
+        const uint32_t rows = i ? f->height / 2 + f->height % 2 : f->height;
+        uint64_t row_bytes = f->width;
+        if (i) {
+            /* Chroma covers a 2x2 luma block, including odd frame edges. */
+            row_bytes = f->width / 2 + f->width % 2;
+            if (f->format != SHEEN_PIXEL_YUV420P) row_bytes *= 2;
+        }
+        if (f->format == SHEEN_PIXEL_P010) row_bytes *= 2;
+        if (planes == 1) row_bytes *= 4;
+        if (!p->data || p->stride < row_bytes || rows > p->size / p->stride)
             return EINVAL;
-        size_t min_height=f->height;
-        if((f->format==SHEEN_PIXEL_NV12||f->format==SHEEN_PIXEL_P010) && i==1) min_height=(f->height+1)/2;
-        uint32_t min_stride=f->width;
-        if(f->format==SHEEN_PIXEL_P010 || f->format==SHEEN_PIXEL_YUV420P && i>0) min_stride=f->width*2;
-        if(f->format==SHEEN_PIXEL_RGBA8888 || f->format==SHEEN_PIXEL_BGRA8888) min_stride=f->width*4;
-        if(f->planes[i].stride < min_stride) return EINVAL;
-        if((size_t)f->planes[i].stride * min_height > f->planes[i].size) return EINVAL;
     }
     return 0;
 }
