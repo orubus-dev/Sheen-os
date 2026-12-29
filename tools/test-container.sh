@@ -17,11 +17,13 @@ printf "\107" | dd of="$tmp/ts.fixture" bs=1 seek=376 conv=notrunc status=none
 "$tmp/probe" "$tmp/mp4.fixture" > "$tmp/mp4.json"
 "$tmp/probe" "$tmp/mkv.fixture" > "$tmp/mkv.json"
 "$tmp/probe" "$tmp/ogg.fixture" > "$tmp/ogg.json"
+dd if="$tmp/ts.fixture" of="$tmp/short.fixture" bs=188 count=2 status=none
+"$tmp/probe" "$tmp/short.fixture" > "$tmp/short.json"
 "$tmp/probe" "$tmp/ts.fixture" > "$tmp/ts.json"
 python3 - "$tmp" <<'PY'
 import json,sys
 root=sys.argv[1]
-expected={"mp4.json":"isobmff","mkv.json":"matroska","ogg.json":"ogg","ts.json":"mpeg-ts"}
+expected={"mp4.json":"isobmff","mkv.json":"matroska","ogg.json":"ogg","ts.json":"mpeg-ts","short.json":"mpeg-ts"}
 for f,name in expected.items():
     x=json.load(open(root+"/"+f,encoding="utf-8")); assert x["container"]==name, (f,x)
 print("validated real container detectors: "+", ".join(expected.values()))

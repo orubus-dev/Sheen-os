@@ -11,7 +11,7 @@ typedef struct { sheen_container_type type; const char *name; const char *mime; 
 static int has(const unsigned char *b,size_t n,size_t off,const void *p,size_t m){return off+m<=n&&!memcmp(b+off,p,m);}
 static int p_ftyp(const unsigned char*b,size_t n){return n>=8&&has(b,n,4,"ftyp",4);}
 static int p_ebml(const unsigned char*b,size_t n){static const unsigned char x[]={0x1a,0x45,0xdf,0xa3};return has(b,n,0,x,sizeof(x));}
-static int p_ts(const unsigned char*b,size_t n){return n>=376&&b[0]==0x47&&b[188]==0x47&&(n<376||b[376]==0x47);}
+static int p_ts(const unsigned char*b,size_t n){return n>=376&&b[0]==0x47&&b[188]==0x47&&(n==376||b[376]==0x47);}
 static int p_ogg(const unsigned char*b,size_t n){return has(b,n,0,"OggS",4);}
 static int p_flv(const unsigned char*b,size_t n){return has(b,n,0,"FLV",3);}
 static int p_riff(const unsigned char*b,size_t n){return has(b,n,0,"RIFF",4)&&(has(b,n,8,"AVI ",4)||has(b,n,8,"WAVE",4));}
@@ -21,7 +21,8 @@ static const probe probes[]={{SHEEN_CONTAINER_ISOBMFF,"isobmff","video/mp4",p_ft
 const char *sheen_container_type_name(sheen_container_type t){for(size_t i=0;i<sizeof(probes)/sizeof(probes[0]);i++)if(probes[i].type==t)return probes[i].name;return "unknown";}
 const char *sheen_container_mime(sheen_container_type t){for(size_t i=0;i<sizeof(probes)/sizeof(probes[0]);i++)if(probes[i].type==t)return probes[i].mime;return "application/octet-stream";}
 int sheen_container_inspect_file(const char *path,sheen_container_info *info){
-    if(!path||!info)return EINVAL;memset(info,0,sizeof(*info));snprintf(info->source,sizeof(info->source),"%s",path);
+    if(!path||!info)return EINVAL;
+    memset(info,0,sizeof(*info));snprintf(info->source,sizeof(info->source),"%s",path);
     struct stat st;if(stat(path,&st)<0)return errno;info->size_bytes=(uint64_t)st.st_size;info->seekable=S_ISREG(st.st_mode);
     FILE *f=fopen(path,"rb");if(!f)return errno;unsigned char buf[65536];size_t n=fread(buf,1,sizeof(buf),f);int err=ferror(f);fclose(f);if(err)return EIO;info->bytes_inspected=n;
     for(size_t i=0;i<sizeof(probes)/sizeof(probes[0]);i++)if(probes[i].match(buf,n)){info->type=probes[i].type;snprintf(info->name,sizeof(info->name),"%s",probes[i].name);snprintf(info->mime,sizeof(info->mime),"%s",probes[i].mime);return 0;}

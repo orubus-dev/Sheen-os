@@ -12,9 +12,10 @@ printf "recording payload %s" "Sheen" > "$tmp/input.bin"
 "$tmp/record" "$tmp/output.bin" mpeg-ts < "$tmp/input.bin" > "$tmp/result.json"
 cmp "$tmp/input.bin" "$tmp/output.bin"
 [ ! -e "$tmp/output.bin.part" ]
-python3 - "$tmp/result.json" <<'PY'
-import json,sys
-x=json.load(open(sys.argv[1],encoding="utf-8"));assert x["bytes_written"]==21 and x["state"]==4
+python3 - "$tmp/result.json" "$tmp/input.bin" <<'PY'
+import json,os,sys
+x=json.load(open(sys.argv[1],encoding="utf-8"));assert x["bytes_written"] == os.path.getsize(sys.argv[2])
+assert x["state"] == 3  # SHEEN_RECORDING_COMPLETE
 print("validated atomic recording finalization")
 PY
 echo "Recording engine tests passed"
