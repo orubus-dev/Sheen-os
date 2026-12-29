@@ -11,7 +11,9 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/tv/channels/include" "$ROOT/tv/c
 cat > "$tmp/test.c" <<'EOF'
 #include <stdio.h>
 #include "sheen/channel-db.h"
-int main(int argc,char **argv){sheen_channel_db *d=sheen_channel_db_open(argv[1]);if(!d||sheen_channel_db_init(d))return 1;sheen_channel a={0};a.service_id=1;a.program_number=1;a.pmt_pid=100;a.pcr_pid=100;a.frequency_hz=650000000;a.bandwidth_hz=8000000;snprintf(a.delivery,sizeof(a.delivery),"dvbt2");snprintf(a.name,sizeof(a.name),"Service One");snprintf(a.provider,sizeof(a.provider),"Provider");if(sheen_channel_db_upsert(d,&a))return 2;if(sheen_channel_db_upsert(d,&a))return 3;uint64_t n=0;if(sheen_channel_db_count(d,&n)||n!=1)return 4;puts("channel db ok");sheen_channel_db_close(d);return 0;}
+int main(int argc,char **argv){
+  if (argc != 2) return 10;
+  sheen_channel_db *d=sheen_channel_db_open(argv[1]);if(!d||sheen_channel_db_init(d))return 1;sheen_channel a={0};a.service_id=1;a.program_number=1;a.pmt_pid=100;a.pcr_pid=100;a.frequency_hz=650000000;a.bandwidth_hz=8000000;snprintf(a.delivery,sizeof(a.delivery),"dvbt2");snprintf(a.name,sizeof(a.name),"Service One");snprintf(a.provider,sizeof(a.provider),"Provider");if(sheen_channel_db_upsert(d,&a))return 2;if(sheen_channel_db_upsert(d,&a))return 3;uint64_t n=0;if(sheen_channel_db_count(d,&n)||n!=1)return 4;puts("channel db ok");sheen_channel_db_close(d);return 0;}
 EOF
 gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/tv/channels/include" "$ROOT/tv/channels/channel-db.c" "$tmp/test.c" -o "$tmp/test" -lsqlite3 -ldl -lpthread -lm
 "$tmp/test" "$tmp/channels.db" | grep -q "channel db ok"

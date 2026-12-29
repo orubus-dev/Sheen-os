@@ -9,10 +9,12 @@ cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT INT TERM
 cat > "$tmp/test.c" <<'EOF'
 #include <stdio.h>
+#include <errno.h>
 #include <stdint.h>
 #include <string.h>
 #include "sheen/timeshift.h"
 int main(int argc,char **argv){
+  if (argc != 2) return 10;
   sheen_timeshift *t=sheen_timeshift_open(argv[1],256,96); if(!t)return 1;
   const char *parts[]={"AAAA","BBBB","CCCC","DDDD","EEEE","FFFF"};
   for(size_t i=0;i<6;i++) if(sheen_timeshift_append(t,parts[i],4,(i+1)*1000)!=0)return 2;
@@ -24,6 +26,13 @@ int main(int argc,char **argv){
   if(sheen_timeshift_at_live_edge(t))return 6;
   while(sheen_timeshift_read(t,buf,sizeof(buf),&pts)>0){}
   if(!sheen_timeshift_at_live_edge(t))return 7;
+  char oversized[257]={0};
+  if (sheen_timeshift_append(t,oversized,sizeof(oversized),7000)!=ENOSPC) return 8;
+  sheen_timeshift_close(t);
+  t=sheen_timeshift_open(argv[1],256,96);
+  if (!t || sheen_timeshift_seek(t,5000)) return 9;
+  if (sheen_timeshift_read(t,buf,sizeof(buf),&pts)!=4 || pts!=5000 || memcmp(buf,"EEEE",4)) return 11;
+  if (sheen_timeshift_seek(t,9000) || sheen_timeshift_read(t,buf,sizeof(buf),&pts)!=0) return 12;
   sheen_timeshift_close(t);puts("timeshift ok");return 0;
 }
 EOF

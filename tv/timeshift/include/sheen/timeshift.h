@@ -1,6 +1,7 @@
 #ifndef SHEEN_TIMESHIFT_H
 #define SHEEN_TIMESHIFT_H
 #include <stddef.h>
+#include <sys/types.h>
 #include <stdint.h>
 typedef struct sheen_timeshift sheen_timeshift;
 typedef struct { uint64_t oldest_ms; uint64_t newest_ms; uint64_t retained_bytes; } sheen_timeshift_info;

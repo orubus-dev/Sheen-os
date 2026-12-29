@@ -7,7 +7,7 @@ command -v python3 >/dev/null 2>&1 || { echo "missing host tool: python3" >&2; e
 tmp="$(mktemp -d)"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT INT TERM
-gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/tv/epg/include" "$ROOT/tv/epg/epg-dvb.c" "$ROOT/tv/epg/epg-probe.c" -o "$tmp/epg-dvb"
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/tv/epg/include" "$ROOT/tv/epg/epg-dvb.c" "$ROOT/tv/epg/epg-xmltv.c" "$ROOT/tv/epg/epg-probe.c" -o "$tmp/epg-dvb" -lexpat
 python3 - "$tmp/epg.ts" <<'PY'
 from datetime import datetime, timezone
 import sys
@@ -20,8 +20,8 @@ desc=b"Top stories"
 descriptor=bytes([0x4D, 3+1+len(name)+1+len(desc)])+b"eng"+bytes([len(name)])+name+bytes([len(desc)])+desc
 start=bytes([(mjd>>8)&0xff,mjd&0xff,bcd(dt.hour),bcd(dt.minute),bcd(dt.second)])
 dur=bytes([0x01,0x30,0x00])
-event=bytes([0,7])+start+dur+bytes([0x80])+bytes([0x00,len(descriptor)])+descriptor
-fixed=bytes([0x4e,0,0,0,7,0xc1,0,0,0,1,0,1,0x4e])
+event=bytes([0,7])+start+dur+bytes([0x80,len(descriptor)])+descriptor
+fixed=bytes([0x4e,0,0,0,7,0xc1,0,0,0,1,0,1,0,0x4e])
 section_len=11+len(event)+4
 sec=fixed[:1]+bytes([0xb0|((section_len>>8)&0x0f),section_len&0xff])+fixed[3:]+event+b"\x00\x00\x00\x00"
 packet=bytes([0x47,0x40,0x12,0x10,0x00])+sec
@@ -40,4 +40,17 @@ assert e["end_ms"]==1790863496000
 assert e["title"]=="News" and e["description"]=="Top stories"
 print("validated DVB EIT: service=7 event=7 title=News")
 PY
+cat > "$tmp/sample.xml" <<'XML'
+<tv><programme channel="News &quot;1&quot;" start="20261001123456 +0000" stop="20261001140456 +0000">
+<title>News &amp; views</title><desc>Top&#xA;stories</desc>
+</programme></tv>
+XML
+"$tmp/epg-dvb" "$tmp/sample.xml" > "$tmp/xml.json"
+python3 - "$tmp/xml.json" <<'CHECK'
+import json,sys
+event = json.load(open(sys.argv[1], encoding="utf-8"))["events"][0]
+assert event["channel_id"] == 'News "1"'
+assert event["start_ms"] == 1790858096000 and event["end_ms"] == 1790863496000
+assert event["title"] == "News & views" and event["description"] == "Top\nstories"
+CHECK
 echo "EPG DVB/XMLTV parser tests passed"
