@@ -69,7 +69,7 @@ rm -f "$IMAGE"
 dd if=/dev/zero of="$IMAGE" bs=1M count="$SHEEN_IMAGE_SIZE_MB" status=none
 sgdisk --clear \
     --new=1:2048:+${SHEEN_ESP_SIZE_MB}M --typecode=1:ef00 --change-name=1:SHEEN-ESP \
-    --new=2:0:0 --typecode="$SHEEN_ROOT_PARTITION_TYPE" --change-name=2:SHEEN-ROOT \
+    --new=2:0:0 --typecode="2:$SHEEN_ROOT_PARTITION_TYPE" --change-name=2:SHEEN-ROOT \
     "$IMAGE"
 
 loop="$(losetup --find --show --partscan "$IMAGE")"
