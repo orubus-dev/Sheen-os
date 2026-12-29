@@ -12,12 +12,15 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT/system/diagnostics/diagnose.c" -o 
 mkdir -p "$tmp/root/run/sheen/logs"
 LOG="$tmp/root/run/sheen/logs/system.jsonl"
 SHEEN_LOG_PATH="$LOG" "$tmp/sheen-log" info test "hello Sheen"
-SHEEN_LOG_PATH="$LOG" "$tmp/sheen-log" warn test "second message"
+SHEEN_LOG_PATH="$LOG" "$tmp/sheen-log" warn 'test "module"' 'second \ message'
 python3 - "$LOG" <<'PY'
 import json,sys
 lines=open(sys.argv[1],encoding="utf-8").read().splitlines()
-for line in lines: json.loads(line)
-assert len(lines)>=2
+records = [json.loads(line) for line in lines]
+assert len(records) == 2
+assert records[0]["message"] == "hello Sheen"
+assert records[1]["component"] == 'test "module"'
+assert records[1]["message"] == r"second \ message"
 print(f"validated {len(lines)} structured log records")
 PY
 "$tmp/sheen-diag" > "$tmp/diag.json"
