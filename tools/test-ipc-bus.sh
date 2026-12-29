@@ -17,7 +17,7 @@ for _ in range(50):
 
 class Conn:
     def __init__(self):
-        self.s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); self.s.connect(sock_path); self.buf=b""
+        self.s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); self.s.settimeout(4); self.s.connect(sock_path); self.buf=b""
     def send(self,obj): self.s.sendall((json.dumps(obj,separators=(",",":"))+"\n").encode())
     def recv(self):
         while b"\n" not in self.buf:
@@ -37,6 +37,10 @@ service.send({"type":"response","request_id":"req-1","status":"ok","payload":{"e
 r=client.recv(); assert r["request_id"]=="req-1" and r["status"]=="ok"; assert r["payload"]["echo"]=="hello"
 service.send({"type":"event","event":"test.changed","version":"1.0","timestamp":"2026-10-01T00:00:00Z","data":{"value":1}})
 e=client.recv(); assert e["type"]=="event" and e["event"]=="test.changed"
+for value in (2, 3):
+    service.send({"type":"event","event":"test.changed","data":{"value":value}})
+for value in (2, 3):
+    assert client.recv()["data"]["value"] == value
 print("validated IPC discover/negotiate/request/response/event flow")
 PY
 echo "IPC bus integration tests passed"
