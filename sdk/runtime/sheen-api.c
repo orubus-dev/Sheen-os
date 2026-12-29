@@ -1,5 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +35,7 @@ static int send_all(int fd,const char *data,size_t n){
     }
     return 0;
 }
-static int next_line(sheen_api_client *c,char *out,size_t cap){
+static int next_line(sheen_api_client *c,char *out,size_t cap,uint64_t deadline){
     for(;;){
         char *nl=memchr(c->buffer,'\n',c->buffer_len);
         if(nl){
@@ -46,6 +48,15 @@ static int next_line(sheen_api_client *c,char *out,size_t cap){
             return 0;
         }
         if(c->buffer_len==sizeof(c->buffer))return EMSGSIZE;
+        // A response and an event may arrive together. Poll only for missing bytes.
+        uint64_t now=now_ms();
+        if (now >= deadline) return ETIMEDOUT;
+        uint64_t left=deadline-now;
+        struct pollfd p={c->fd,POLLIN,0};
+        int ready=poll(&p,1,left>INT_MAX ? INT_MAX : (int)left);
+        if (ready<0) { if (errno==EINTR) continue; return errno; }
+        if (!ready) return ETIMEDOUT;
+        if (!(p.revents&POLLIN)) return EIO;
         ssize_t r=recv(c->fd,c->buffer+c->buffer_len,sizeof(c->buffer)-c->buffer_len,0);
         if(r<0){if(errno==EINTR)continue;return errno;}
         if(!r)return ECONNRESET;
@@ -85,7 +96,12 @@ static int json_quote(const char *src,char *dst,size_t cap){
     dst[w++]='"';dst[w]=0;return 0;
 }
 static int connect_unix(const char *path){
+#ifdef SOCK_CLOEXEC
     int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+#else
+    int fd=socket(AF_UNIX,SOCK_STREAM,0);
+    if (fd>=0 && fcntl(fd,F_SETFD,FD_CLOEXEC)<0) {close(fd);return -1;}
+#endif
     if(fd<0)return -1;
     struct sockaddr_un a={0};
     a.sun_family=AF_UNIX;
@@ -116,24 +132,34 @@ int sheen_api_request(sheen_api_client *c,const char *service,const char *operat
     int rc=send_all(c->fd,line,(size_t)n);if(rc)return rc;
     uint64_t deadline=now_ms()+c->timeout_ms;
     for(;;){
-        int remain=(int)(deadline>now_ms()?deadline-now_ms():0);
-        struct pollfd p={c->fd,POLLIN,0};
-        int pr=poll(&p,1,remain);
-        if(pr<0){if(errno==EINTR)continue;return errno;}
-        if(pr==0)return ETIMEDOUT;
-        if(!(p.revents&POLLIN))return EIO;
         char response[70000];
-        rc=next_line(c,response,sizeof(response));if(rc)return rc;
+        rc=next_line(c,response,sizeof(response),deadline);if(rc)return rc;
         char type[32]={0},rid[128]={0};
-        if(json_string(response,"type",type,sizeof(type))<0)continue;
+        if(json_string(response,"type",type,sizeof(type))!=0)continue;
         if(!strcmp(type,"event")){continue;}
-        if(json_string(response,"request_id",rid,sizeof(rid))<0)continue;
+        if(json_string(response,"request_id",rid,sizeof(rid))!=0)continue;
         if(strcmp(rid,req_id))continue;
         memset(r,0,sizeof(*r));
         json_string(response,"status",r->status,sizeof(r->status));
         snprintf(r->request_id,sizeof(r->request_id),"%s",rid);
         const char *p_payload=strstr(response,"\"payload\":");
-        if(p_payload)snprintf(r->payload,sizeof(r->payload),"%s",p_payload+10);
+        if (p_payload) {
+            const char *value=p_payload+10, *end=value;
+            int depth=0, quoted=0;
+            for (; *end; ++end) {
+                if (quoted && *end=='\\' && end[1]) { ++end; continue; }
+                if (*end=='"') { quoted=!quoted; continue; }
+                if (quoted) continue;
+                if (!depth && (*end==',' || *end=='}')) break;
+                if (*end=='{' || *end=='[') ++depth;
+                if (*end=='}' || *end==']') --depth;
+            }
+            if (!*end || quoted || depth!=0) return EPROTO;
+            size_t bytes=(size_t)(end-value);
+            if (bytes>=sizeof(r->payload)) return EMSGSIZE;
+            memcpy(r->payload,value,bytes);
+            r->payload[bytes]=0;
+        }
         if(r->status[0]&&!strcmp(r->status,"ok"))return 0;
         return EIO;
     }
@@ -142,13 +168,8 @@ int sheen_api_next_event(sheen_api_client *c,char *out,size_t cap){
     if(!c||!out||cap<2)return EINVAL;
     uint64_t deadline=now_ms()+c->timeout_ms;
     for(;;){
-        int remain=(int)(deadline>now_ms()?deadline-now_ms():0);
-        struct pollfd p={c->fd,POLLIN,0};
-        int pr=poll(&p,1,remain);
-        if(pr<0){if(errno==EINTR)continue;return errno;}
-        if(!pr)return ETIMEDOUT;
-        char line[65536];int rc=next_line(c,line,sizeof(line));if(rc)return rc;
-        char type[32]={0};if(json_string(line,"type",type,sizeof(type))<0)continue;
+        char line[65536];int rc=next_line(c,line,sizeof(line),deadline);if(rc)return rc;
+        char type[32]={0};if(json_string(line,"type",type,sizeof(type))!=0)continue;
         if(strcmp(type,"event"))continue;
         size_t n=strlen(line);if(n>=cap)return EMSGSIZE;
         memcpy(out,line,n+1);return 0;

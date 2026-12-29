@@ -14,15 +14,16 @@ strings=['manifest','package','com.example.sheen','uses-feature','name','android
 data=b''; offsets=[]
 for s in strings:
     b=s.encode(); offsets.append(len(data)); data += bytes([len(s),len(b)])+b+b'\0'
+data += b'\0' * (-len(data)%4)
 header_size=28; strings_start=header_size+4*len(strings)
 sp=struct.pack('<HHIIIIII',1,header_size,strings_start+len(data),len(strings),0,0x100,strings_start,0)+b''.join(struct.pack('<I',x) for x in offsets)+data
 def start(name_idx,attrs):
     attr_start=20; attr_size=20; count=len(attrs); size=36+20*count
-    node=struct.pack('<HHIIII',0x0102,36,size,1,0,0)
+    node=struct.pack('<HHIII',0x0102,16,size,1,0xffffffff)
     ext=struct.pack('<IIHHHHHH',0xffffffff,name_idx,attr_start,attr_size,count,0,0,0)
     arr=b''
     for nidx,vidx in attrs:
-        arr += struct.pack('<IIIIHBBI',0xffffffff,nidx,vidx,8,0,3,0,vidx)
+        arr += struct.pack('<IIIHBBI',0xffffffff,nidx,vidx,8,0,3,vidx)
     return node+ext+arr
 chunks=[]
 chunks.append(start(0,[(1,2)]))
@@ -49,5 +50,7 @@ assert x['package_id']=='com.example.sheen'
 assert os.path.exists(x['installed_path'])
 print('validated transactional APK staging')
 PY
+"$tmp/apk" get "$tmp/packages.db" "$tmp/packages" com.example.sheen > "$tmp/get.json"
+cmp "$tmp/get.json" "$tmp/install.json"
 "$tmp/apk" count "$tmp/packages.db" "$tmp/packages" | grep -q '"count":1'
 echo "Android APK package manager tests passed"

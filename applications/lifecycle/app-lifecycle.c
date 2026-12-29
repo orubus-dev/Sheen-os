@@ -57,6 +57,15 @@ int sheen_app_launch(sheen_app_manager *m,const char *id,const char *exe,char *c
         execv(exe,argv);
         _exit(127);
     }
+    // Establish the group before the caller can pause or stop the new child.
+    // If it has already exec'd, the child's own setpgid has succeeded.
+    if (setpgid(pid,pid)<0 && errno!=EACCES && errno!=ESRCH) {
+        int error = errno;
+        kill(pid, SIGTERM);
+        while (waitpid(pid,NULL,0)<0 && errno==EINTR) {}
+        slot->info.state=SHEEN_APP_FAILED;
+        return error;
+    }
     slot->info.pid=pid;
     slot->info.state=SHEEN_APP_RUNNING;
     return 0;
@@ -98,7 +107,8 @@ int sheen_app_reap(sheen_app_manager *m){
             s->info.state=s->info.exit_code==0?SHEEN_APP_STOPPED:SHEEN_APP_CRASHED;
         }else if(WIFSIGNALED(status)){
             s->info.term_signal=WTERMSIG(status);
-            s->info.state=SHEEN_APP_CRASHED;
+            s->info.state=(s->info.state==SHEEN_APP_STOPPING && s->info.term_signal==SIGTERM)
+                ? SHEEN_APP_STOPPED : SHEEN_APP_CRASHED;
         }
     }
     return 0;

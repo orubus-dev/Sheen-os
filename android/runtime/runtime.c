@@ -34,12 +34,14 @@ static void make_id(const char *root,char out[65]){
 }
 static int path_exec(const char *root,const char *relative){
     char path[4096];
-    if(snprintf(path,sizeof(path),"%s/%s",root,relative)<0) return -1;
+    int n=snprintf(path,sizeof(path),"%s/%s",root,relative);
+    if(n<0||(size_t)n>=sizeof(path)) return -1;
     return access(path,X_OK)==0?0:-1;
 }
 static int path_dir(const char *root,const char *relative){
     char path[4096];
-    if(snprintf(path,sizeof(path),"%s/%s",root,relative)<0) return -1;
+    int n=snprintf(path,sizeof(path),"%s/%s",root,relative);
+    if(n<0||(size_t)n>=sizeof(path)) return -1;
     struct stat st;
     return stat(path,&st)==0 && S_ISDIR(st.st_mode) ? 0 : -1;
 }

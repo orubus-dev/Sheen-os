@@ -9,6 +9,7 @@ trap cleanup EXIT INT TERM
 cat > "$tmp/test.c" <<'EOF'
 #include <linux/input.h>
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 #include "sheen/android-input.h"
 int main(void){
@@ -16,7 +17,7 @@ int main(void){
  in.type=EV_KEY; in.code=KEY_UP; in.value=1; if(sheen_android_translate_evdev(&in,&out)||out.type!=SHEEN_ANDROID_INPUT_KEY||out.android_code!=19||out.action!=0)return 1;
  memset(&in,0,sizeof(in));in.type=EV_KEY;in.code=KEY_BACK;in.value=0;if(sheen_android_translate_evdev(&in,&out)||out.android_code!=4||out.action!=1)return 2;
  memset(&in,0,sizeof(in));in.type=EV_ABS;in.code=ABS_MT_POSITION_X;in.value=640;if(sheen_android_translate_evdev(&in,&out)||out.type!=SHEEN_ANDROID_INPUT_TOUCH||out.x!=640)return 3;
- memset(&in,0,sizeof(in));in.type=EV_KEY;in.code=KEY_F13;in.value=1;if(sheen_android_translate_evdev(&in,&out)!=95)return 4;
+ memset(&in,0,sizeof(in));in.type=EV_KEY;in.code=KEY_F13;in.value=1;if(sheen_android_translate_evdev(&in,&out)!=ENOTSUP)return 4;
  puts("android input ok"); return 0;
 }
 EOF

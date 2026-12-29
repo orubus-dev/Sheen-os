@@ -127,17 +127,28 @@ static int pool_string(const axml_ctx *ctx,uint32_t idx,char *out,size_t cap){
     uint32_t rel=rd32(offsets+4U*idx);
     if((uint64_t)ctx->strings_start+rel>=ctx->size)return EPROTO;
     const uint8_t *p=ctx->data+ctx->strings_start+rel;
+    size_t remaining = ctx->size - (size_t)(p - ctx->data);
+    if (remaining < 2) return EPROTO;
     uint32_t utf16_len=0;
-    size_t off=axml_len(p,&utf16_len);
+    size_t off=2;
     if(ctx->flags&0x100U){
+        off=axml_len(p,&utf16_len);
+        if (remaining - off < 2) return EPROTO;
         uint32_t utf8_len=0;
         off+=axml_len(p+off,&utf8_len);
-        if((uint64_t)(ctx->strings_start+rel+off+utf8_len)>ctx->size)return EPROTO;
+        if (utf8_len > remaining - off) return EPROTO;
         if(utf8_len>=cap)utf8_len=(uint32_t)cap-1;
         memcpy(out,p+off,utf8_len);
         out[utf8_len]=0;
         return 0;
     }
+    utf16_len = rd16(p);
+    if (utf16_len & 0x8000U) {
+        if (remaining < 4) return EPROTO;
+        utf16_len = ((utf16_len & 0x7fffU) << 16) | rd16(p+2);
+        off = 4;
+    }
+    if (utf16_len > (remaining-off)/2) return EPROTO;
     size_t chars=utf16_len;
     if(chars>=cap)chars=cap-1;
     for(size_t i=0;i<chars;i++){
@@ -151,26 +162,39 @@ static int pool_string(const axml_ctx *ctx,uint32_t idx,char *out,size_t cap){
 static int axml_find_package(const uint8_t *buf,size_t len,char *package,size_t package_cap,
                              int *has_tv){
     if(len<8)return EPROTO;
-    const uint8_t *p=buf;size_t pos=0;
+    // The XML chunk wraps the pool and node chunks.
+    if (rd16(buf) != 0x0003 || rd16(buf+2) < 8 ||
+        rd32(buf+4) > len || rd16(buf+2) > rd32(buf+4)) return EPROTO;
+    len = rd32(buf+4);
+    const uint8_t *p=buf;
+    size_t pos=rd16(buf+2);
     axml_ctx ctx={0};
     int manifest_seen=0;
     while(pos+8<=len){
         uint16_t type=rd16(p+pos);uint16_t header=rd16(p+pos+2);uint32_t size=rd32(p+pos+4);
-        if(size<8||pos+size>len)return EPROTO;
+        if(header<8||header>size||size>len-pos)return EPROTO;
         if(type==0x0001){
-            if(size<header||size<28)return EPROTO;
-            ctx.data=buf;ctx.string_count=rd32(p+pos+8);ctx.flags=rd32(p+pos+16);
-            ctx.strings_start=(uint32_t)(pos+rd32(p+pos+20));
-            if(ctx.strings_start>=len)return EPROTO;
-            ctx.strings=p+pos+28;
-        } else if(type==0x0102 && header>=36){
+            if(header<28)return EPROTO;
+            ctx.data=p+pos;
+            ctx.size=size;
+            ctx.string_count=rd32(p+pos+8);
+            ctx.flags=rd32(p+pos+16);
+            ctx.strings_start=rd32(p+pos+20);
+            if(ctx.strings_start>size || ctx.strings_start<header ||
+               ctx.string_count>(ctx.strings_start-header)/4U)return EPROTO;
+            ctx.strings=p+pos+header;
+        } else if(type==0x0102){
+            if (header != 16 || size < 36) return EPROTO;
             const uint8_t *node=p+pos;
             uint32_t name_idx=rd32(node+20);
             char element[256]={0};
             if(!pool_string(&ctx,name_idx,element,sizeof(element))) {
                 uint16_t attr_start=rd16(node+24),attr_size=rd16(node+26),attr_count=rd16(node+28);
-                const uint8_t *attrs=node+attr_start;
-                if((size_t)attr_start+(size_t)attr_size*attr_count>size){pos+=size;continue;}
+                // Attribute offsets are relative to the extension after the node header.
+                size_t offset = (size_t)header + attr_start;
+                if (attr_start < 20 || attr_size < 20 || offset > size ||
+                    attr_count > (size-offset)/attr_size) return EPROTO;
+                const uint8_t *attrs=node+offset;
                 for(uint16_t i=0;i<attr_count;i++){
                     const uint8_t *a=attrs+(size_t)i*attr_size;
                     char aname[256]={0},aval[1024]={0};
@@ -180,7 +204,8 @@ static int axml_find_package(const uint8_t *buf,size_t len,char *package,size_t 
                     uint8_t dtype=a[15];uint32_t data=rd32(a+16);
                     if(dtype==0x03)pool_string(&ctx,data,aval,sizeof(aval));
                     if(!strcmp(element,"manifest")&&!strcmp(aname,"package")&&aval[0]){
-                        snprintf(package,package_cap,"%s",aval);manifest_seen=1;
+                        if (strlen(aval)>=package_cap) return ENAMETOOLONG;
+                        memcpy(package,aval,strlen(aval)+1);manifest_seen=1;
                     }
                     if(!strcmp(element,"uses-feature")&&!strcmp(aname,"name")&&
                        !strcmp(aval,"android.software.leanback"))*has_tv=1;
@@ -238,16 +263,19 @@ int sheen_android_package_inspect(const char *apk_path,sheen_android_package_inf
 static int mkdir_p(const char *path){
     char b[4096];size_t n=strlen(path);if(n>=sizeof(b))return ENAMETOOLONG;memcpy(b,path,n+1);
     for(size_t i=1;i<n;i++)if(b[i]=='/'){b[i]=0;if(mkdir(b,0755)&&errno!=EEXIST)return errno;b[i]='/';}
-    if(mkdir(b,0755)&&errno!=EEXIST)return errno;return 0;
+    if(mkdir(b,0755)&&errno!=EEXIST)return errno;
+    return 0;
 }
 static int copy_atomic(const char *src,const char *dst){
     char tmp[4096];int n=snprintf(tmp,sizeof(tmp),"%s.tmp.%ld",dst,(long)getpid());if(n<0||(size_t)n>=sizeof(tmp))return ENAMETOOLONG;
     int in=open(src,O_RDONLY|O_CLOEXEC);if(in<0)return errno;
     int out=open(tmp,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0644);if(out<0){int e=errno;close(in);return e;}
     uint8_t buf[1024*1024];int rc=0;for(;;){ssize_t r=read(in,buf,sizeof(buf));if(r<0){if(errno==EINTR)continue;rc=errno;break;}if(!r)break;size_t w=0;while(w<(size_t)r){ssize_t x=write(out,buf+w,(size_t)r-w);if(x<0){if(errno==EINTR)continue;rc=errno;break;}w+=(size_t)x;}if(rc)break;}
-    if(!rc&&fsync(out)<0)rc=errno;close(in);if(close(out)<0&&!rc)rc=errno;
+    if(!rc&&fsync(out)<0)rc=errno;
+    close(in);if(close(out)<0&&!rc)rc=errno;
     if(!rc&&rename(tmp,dst)<0)rc=errno;
-    if(rc)unlink(tmp);return rc;
+    if(rc)unlink(tmp);
+    return rc;
 }
 sheen_android_package_manager *sheen_android_package_open(const char *db,const char *root){
     if(!db||!root)return NULL;
@@ -263,16 +291,23 @@ int sheen_android_package_init(sheen_android_package_manager *m){
     return sqlite3_exec(m->db,sql,NULL,NULL,NULL)==SQLITE_OK?0:EIO;
 }
 static int valid_package_id(const char *id){
-    if(!id||!*id||strlen(id)>=256||id[0]=='/'||id[0]=='\\')return 0;
+    if(!id||!*id||!strcmp(id,".")||!strcmp(id,"..")||strlen(id)>=256||id[0]=='/'||id[0]=='\\')return 0;
     for(const char *p=id;*p;p++){
         if(*p=='/'||*p=='\\'||*p==' '||*p=='\t'||*p=='\r'||*p=='\n')return 0;
     }
     return 1;
 }
 int sheen_android_package_install(sheen_android_package_manager *m,const char *apk,sheen_android_package_info *info){
-    if(!m||!apk||!info)return EINVAL;int rc=apk_inspect_internal(apk,info);if(rc)return rc;
+    if(!m||!apk||!info)return EINVAL;
+    int rc=apk_inspect_internal(apk,info);if(rc)return rc;
     if(!valid_package_id(info->package_id))return EINVAL;
-    char dir[4096],dst[4096];snprintf(dir,sizeof(dir),"%s/%s",m->root,info->package_id);if(mkdir_p(dir))return errno;snprintf(dst,sizeof(dst),"%s/base.apk",dir);
+    char dir[4096],dst[4096];
+    int n=snprintf(dir,sizeof(dir),"%s/%s",m->root,info->package_id);
+    if(n<0||(size_t)n>=sizeof(dir))return ENAMETOOLONG;
+    n=snprintf(dst,sizeof(dst),"%s/base.apk",dir);
+    if(n<0||(size_t)n>=sizeof(dst))return ENAMETOOLONG;
+    rc=mkdir_p(dir);
+    if(rc)return rc;
     rc=copy_atomic(apk,dst);if(rc)return rc;
     snprintf(info->installed_path,sizeof(info->installed_path),"%s",dst);
     sqlite3_stmt *s=NULL;const char *sql="INSERT INTO packages(package_id,version_code,source_path,installed_path,size_bytes,has_manifest,has_dex,has_tv_feature)VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(package_id)DO UPDATE SET source_path=excluded.source_path,installed_path=excluded.installed_path,size_bytes=excluded.size_bytes,has_manifest=excluded.has_manifest,has_dex=excluded.has_dex,has_tv_feature=excluded.has_tv_feature;";
@@ -281,13 +316,19 @@ int sheen_android_package_install(sheen_android_package_manager *m,const char *a
     rc=sqlite3_step(s)==SQLITE_DONE?0:EIO;sqlite3_finalize(s);return rc;
 }
 int sheen_android_package_remove(sheen_android_package_manager *m,const char *id){
-    if(!m||!id)return EINVAL;char path[4096];snprintf(path,sizeof(path),"%s/%s/base.apk",m->root,id);unlink(path);
+    if(!m||!valid_package_id(id))return EINVAL;
+    char path[4096];
+    int n=snprintf(path,sizeof(path),"%s/%s/base.apk",m->root,id);
+    if(n<0||(size_t)n>=sizeof(path))return ENAMETOOLONG;
+    if(unlink(path)&&errno!=ENOENT)return errno;
     sqlite3_stmt *s=NULL;if(sqlite3_prepare_v2(m->db,"DELETE FROM packages WHERE package_id=?;",-1,&s,NULL)!=SQLITE_OK)return EIO;sqlite3_bind_text(s,1,id,-1,SQLITE_TRANSIENT);int rc=sqlite3_step(s)==SQLITE_DONE?0:EIO;int changed=sqlite3_changes(m->db);sqlite3_finalize(s);return rc?(rc):(changed?0:ENOENT);
 }
 int sheen_android_package_get(sheen_android_package_manager *m,const char *id,sheen_android_package_info *i){
-    if(!m||!id||!i)return EINVAL;sqlite3_stmt *s=NULL;if(sqlite3_prepare_v2(m->db,"SELECT package_id,version_code,source_path,installed_path,size_bytes,has_manifest,has_dex,has_tv_feature FROM packages WHERE package_id=?;",-1,&s,NULL)!=SQLITE_OK)return EIO;sqlite3_bind_text(s,1,id,-1,SQLITE_TRANSIENT);int rc=sqlite3_step(s);if(rc!=SQLITE_ROW){sqlite3_finalize(s);return ENOENT;}memset(i,0,sizeof(*i));snprintf(i->package_id,sizeof(i->package_id),"%s",(const char*)sqlite3_column_text(s,0));i->version_code=(uint64_t)sqlite3_column_int64(s,1);snprintf(i->source_path,sizeof(i->source_path),"%s",(const char*)sqlite3_column_text(s,2));snprintf(i->installed_path,sizeof(i->installed_path),"%s",(const char*)sqlite3_column_text(s,3));i->size_bytes=(uint64_t)sqlite3_column_int64(s,4);i->has_manifest=(uint8_t)sqlite3_column_int(s,5);i->has_dex=(uint8_t)sqlite3_column_int(s,6);i->has_tv_feature=(uint8_t)sqlite3_column_int(s,7);sqlite3_finalize(s);return 0;
+    if(!m||!id||!i)return EINVAL;
+    sqlite3_stmt *s=NULL;if(sqlite3_prepare_v2(m->db,"SELECT package_id,version_code,source_path,installed_path,size_bytes,has_manifest,has_dex,has_tv_feature FROM packages WHERE package_id=?;",-1,&s,NULL)!=SQLITE_OK)return EIO;sqlite3_bind_text(s,1,id,-1,SQLITE_TRANSIENT);int rc=sqlite3_step(s);if(rc!=SQLITE_ROW){sqlite3_finalize(s);return ENOENT;}memset(i,0,sizeof(*i));snprintf(i->package_id,sizeof(i->package_id),"%s",(const char*)sqlite3_column_text(s,0));i->version_code=(uint64_t)sqlite3_column_int64(s,1);snprintf(i->source_path,sizeof(i->source_path),"%s",(const char*)sqlite3_column_text(s,2));snprintf(i->installed_path,sizeof(i->installed_path),"%s",(const char*)sqlite3_column_text(s,3));i->size_bytes=(uint64_t)sqlite3_column_int64(s,4);i->has_manifest=(uint8_t)sqlite3_column_int(s,5);i->has_dex=(uint8_t)sqlite3_column_int(s,6);i->has_tv_feature=(uint8_t)sqlite3_column_int(s,7);sqlite3_finalize(s);return 0;
 }
 int sheen_android_package_count(sheen_android_package_manager *m,uint64_t *count){
-    if(!m||!count)return EINVAL;sqlite3_stmt *s=NULL;if(sqlite3_prepare_v2(m->db,"SELECT COUNT(*) FROM packages;",-1,&s,NULL)!=SQLITE_OK)return EIO;int rc=sqlite3_step(s);if(rc==SQLITE_ROW){*count=(uint64_t)sqlite3_column_int64(s,0);rc=0;}else rc=EIO;sqlite3_finalize(s);return rc;
+    if(!m||!count)return EINVAL;
+    sqlite3_stmt *s=NULL;if(sqlite3_prepare_v2(m->db,"SELECT COUNT(*) FROM packages;",-1,&s,NULL)!=SQLITE_OK)return EIO;int rc=sqlite3_step(s);if(rc==SQLITE_ROW){*count=(uint64_t)sqlite3_column_int64(s,0);rc=0;}else rc=EIO;sqlite3_finalize(s);return rc;
 }
 void sheen_android_package_close(sheen_android_package_manager *m){if(!m)return;if(m->db)sqlite3_close(m->db);free(m);}

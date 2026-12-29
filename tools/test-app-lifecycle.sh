@@ -7,7 +7,9 @@ tmp="$(mktemp -d)"
 cleanup() { kill "${child_pid:-}" 2>/dev/null || true; wait "${child_pid:-}" 2>/dev/null || true; rm -rf "$tmp"; }
 trap cleanup EXIT INT TERM
 cat > "$tmp/test.c" <<'EOF'
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 #include <signal.h>
 #include "sheen/app-lifecycle.h"
@@ -16,10 +18,17 @@ int main(void){
   char *const argv[]={(char*)"sleep",(char*)"5",NULL};
   if(sheen_app_launch(m,"test-app","/bin/sleep",argv))return 2;
   sheen_app_info i={0};if(sheen_app_get(m,"test-app",&i)||i.state!=SHEEN_APP_RUNNING||i.pid<=0)return 3;
-  if(sheen_app_pause(m,"test-app"))return 4;if(sheen_app_get(m,"test-app",&i)||i.state!=SHEEN_APP_PAUSED)return 5;
-  if(sheen_app_resume(m,"test-app"))return 6;if(sheen_app_get(m,"test-app",&i)||i.state!=SHEEN_APP_RUNNING)return 7;
+  if(sheen_app_pause(m,"test-app"))return 4;
+  if(sheen_app_get(m,"test-app",&i)||i.state!=SHEEN_APP_PAUSED)return 5;
+  if(sheen_app_resume(m,"test-app"))return 6;
+  if(sheen_app_get(m,"test-app",&i)||i.state!=SHEEN_APP_RUNNING)return 7;
   if(sheen_app_stop(m,"test-app"))return 8;
-  usleep(50000);sheen_app_reap(m);if(sheen_app_get(m,"test-app",&i)||i.state!=SHEEN_APP_STOPPED)return 9;
+  for(int n=0;n<100;n++){
+    if(sheen_app_get(m,"test-app",&i))return 9;
+    if(i.state==SHEEN_APP_STOPPED)break;
+    nanosleep(&(struct timespec){.tv_nsec=10000000}, NULL);
+  }
+  if(i.state!=SHEEN_APP_STOPPED)return 9;
   puts("app lifecycle ok");sheen_app_manager_destroy(m);return 0;
 }
 EOF

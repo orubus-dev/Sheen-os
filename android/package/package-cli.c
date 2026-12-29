@@ -16,7 +16,7 @@ int main(int argc,char **argv){
         if(rc){fprintf(stderr,"inspect failed: %d\n",rc);return 1;}
         print_info(&i);return 0;
     }
-    if((!strcmp(op,"install")&&argc==5)||(!strcmp(op,"get")&&argc==4)||(!strcmp(op,"count")&&argc==4)||(!strcmp(op,"remove")&&argc==5)){
+    if((!strcmp(op,"install")&&argc==5)||(!strcmp(op,"get")&&argc==5)||(!strcmp(op,"count")&&argc==4)||(!strcmp(op,"remove")&&argc==5)){
         const char *db=argv[2],*root=argv[3];
         sheen_android_package_manager *m=sheen_android_package_open(db,root);
         if(!m||sheen_android_package_init(m)){fprintf(stderr,"package manager init failed\n");sheen_android_package_close(m);return 1;}
