@@ -12,3 +12,4 @@ typedef struct {
 sheen_wfd_server *sheen_wfd_start(const sheen_wfd_config *config);
 void sheen_wfd_stop(sheen_wfd_server *server);
 int sheen_wfd_port(const sheen_wfd_server *server);
+#endif

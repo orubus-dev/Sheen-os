@@ -47,7 +47,7 @@ int sheen_webrtc_parse_sdp(const char *sdp,sheen_webrtc_offer *o){
             if(o->codec_count<SHEEN_WEBRTC_MAX_CODECS){
                 char *p=line+9;int pt=(int)strtol(p,&p,10);if(*p==' ')p++;
                 sheen_webrtc_codec *c=&o->codecs[o->codec_count];
-                char rate[64]={0},name[64]={0};unsigned channels=0;
+                char name[64]={0};unsigned channels=0;
                 int n=sscanf(p,"%63[^/]/%63u/%u",name,&c->clock_rate,&channels);
                 if(n>=2){c->payload_type=pt;snprintf(c->encoding,sizeof(c->encoding),"%s",name);c->channels=(uint8_t)(n==3?channels:1);o->codec_count++;}
             }
