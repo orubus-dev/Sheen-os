@@ -1,8 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/prctl.h>
-#include <prctl.h>
+#include <sys/prctl.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
@@ -28,7 +27,8 @@ int sheen_sandbox_verify(const sheen_sandbox_config *c){
     if(!S_ISDIR(st.st_mode))return ENOTDIR;
     char path[4096];
     const char *rel=c->executable[0]=='/'?c->executable+1:c->executable;
-    if(snprintf(path,sizeof(path),"%s/%s",c->rootfs,rel)<0)return EOVERFLOW;
+    int written = snprintf(path, sizeof(path), "%s/%s", c->rootfs, rel);
+    if (written < 0 || (size_t)written >= sizeof(path)) return EOVERFLOW;
     if(access(path,X_OK)!=0)return errno;
     return 0;
 }
@@ -92,7 +92,9 @@ int sheen_sandbox_stop(sheen_sandbox *s){
     s->pid=-1;return 0;
 }
 int sheen_sandbox_status(const sheen_sandbox *s,pid_t *pid){
-    if(!s||!pid)return EINVAL;*pid=s->pid;return 0;
+    if (!s || !pid) return EINVAL;
+    *pid = s->pid;
+    return 0;
 }
 void sheen_sandbox_destroy(sheen_sandbox *s){
     if(!s)return;

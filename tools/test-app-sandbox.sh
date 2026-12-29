@@ -8,8 +8,16 @@ cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT INT TERM
 cat > "$tmp/test.c" <<'EOF'
 #include <stdio.h>
+#include <errno.h>
+#include <string.h>
 #include "sheen/app-sandbox.h"
-int main(void){sheen_sandbox_config c={0};snprintf(c.rootfs,sizeof(c.rootfs),"/");snprintf(c.executable,sizeof(c.executable),"/bin/sh");c.network_enabled=1;c.memory_limit_bytes=512ULL*1024ULL*1024ULL;c.cpu_limit_seconds=5;if(sheen_sandbox_verify(&c))return 1;sheen_sandbox *s=sheen_sandbox_create(&c);if(!s)return 2;sheen_sandbox_destroy(s);puts("sandbox config ok");return 0;}
+int main(void){sheen_sandbox_config c={0};snprintf(c.rootfs,sizeof(c.rootfs),"/");snprintf(c.executable,sizeof(c.executable),"/bin/sh");c.network_enabled=1;c.memory_limit_bytes=512ULL*1024ULL*1024ULL;c.cpu_limit_seconds=5;if(sheen_sandbox_verify(&c))return 1;sheen_sandbox *s=sheen_sandbox_create(&c);if(!s)return 2;sheen_sandbox_destroy(s);
+    memset(c.executable, 'x', sizeof(c.executable) - 1);
+    c.executable[sizeof(c.executable) - 1] = 0;
+    if (sheen_sandbox_verify(&c) != EOVERFLOW) return 3;
+    puts("sandbox config ok");
+    return 0;
+}
 EOF
 gcc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT/applications/sandbox/app-sandbox.c" "$tmp/test.c" -I"$ROOT/applications/sandbox/include" -o "$tmp/test"
 "$tmp/test" | grep -q "sandbox config ok"
