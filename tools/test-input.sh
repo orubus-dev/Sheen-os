@@ -14,6 +14,6 @@ import json,sys
 x=json.load(open(sys.argv[1],encoding="utf-8"))
 assert {"available","devices"} <= x.keys() and isinstance(x["devices"],list)
 for d in x["devices"]: assert {"event","accessible","name","bus","vendor","product","version","key","relative","absolute"} <= d.keys()
-print(f"validated input detector: {len(x["devices"])} event devices")
+print(f"validated input detector: {len(x['devices'])} event devices")
 PY
 echo "Input engine probe tests passed"

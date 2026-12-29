@@ -14,6 +14,6 @@ import json,sys
 x=json.load(open(sys.argv[1],encoding="utf-8"))
 assert {"available","devices"} <= x.keys() and isinstance(x["devices"],list)
 for d in x["devices"]: assert {"name","id","driver"} <= d.keys()
-print(f"validated audio probe: {len(x["devices"])} sound cards")
+print(f"validated audio probe: {len(x['devices'])} sound cards")
 PY
 echo "Audio device probe tests passed"

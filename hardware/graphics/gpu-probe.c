@@ -17,7 +17,8 @@ while((e=readdir(d))){
     (void)read_attr(path,"vendor",vendor,sizeof(vendor));
     (void)read_attr(path,"device",device,sizeof(device));
     (void)read_link(path,"driver",driver,sizeof(driver));
-    if(!first)putchar(',');first=0;
+    if (!first) putchar(',');
+    first = 0;
     printf("{\"device_id\":");esc(e->d_name);printf(",\"class_code\":");esc(cls);printf(",\"vendor\":");esc(vendor);printf(",\"device\":");esc(device);printf(",\"driver\":");esc(driver);printf("}");
 }
 closedir(d);printf("]}\n");return 0;

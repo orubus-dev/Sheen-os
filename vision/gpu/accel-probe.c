@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <fcntl.h>
-#include <linux/drm.h>
+#include <libdrm/drm.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -27,7 +27,8 @@ int sheen_vision_accel_probe(sheen_vision_accel_inventory *inventory) {
         if(strncmp(entry->d_name,"renderD",7)!=0) continue;
 
         char path[128];
-        snprintf(path,sizeof(path),"/dev/dri/%s",entry->d_name);
+        int n = snprintf(path, sizeof(path), "/dev/dri/%s", entry->d_name);
+        if (n < 0 || (size_t)n >= sizeof(path)) continue;
 
         int fd=open(path,O_RDWR|O_CLOEXEC);
         sheen_vision_accel_device *device=&inventory->devices[inventory->count++];

@@ -15,7 +15,8 @@ while((e=readdir(d))){
     if(sheen_hal_join_path(path,sizeof(path),"/sys/class/sound",e->d_name)!=0)continue;
     (void)read_attr(path,"id",id,sizeof(id));
     (void)read_link(path,"device/driver",driver,sizeof(driver));
-    if(!first)putchar(',');first=0;
+    if (!first) putchar(',');
+    first = 0;
     printf("{\"name\":");esc(e->d_name);printf(",\"id\":");esc(id);printf(",\"driver\":");esc(driver);printf("}");
 }
 closedir(d);printf("]}\n");return 0;

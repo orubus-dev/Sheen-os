@@ -13,6 +13,6 @@ import json,sys
 x=json.load(open(sys.argv[1],encoding="utf-8"))
 assert {"available","devices"} <= x.keys() and isinstance(x["devices"],list)
 for d in x["devices"]: assert {"path","driver","card","bus_info","capture","output","m2m"} <= d.keys()
-print(f"validated codec capability probe: {len(x["devices"])} V4L2 devices")
+print(f"validated codec capability probe: {len(x['devices'])} V4L2 devices")
 PY
 echo "Codec capability tests passed"

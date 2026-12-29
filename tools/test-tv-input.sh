@@ -14,6 +14,6 @@ import json,sys
 x=json.load(open(sys.argv[1],encoding="utf-8"))
 assert {"available","inputs"} <= x.keys() and isinstance(x["inputs"],list)
 for d in x["inputs"]: assert {"class_name","sysfs_path","device_node","accessible","uevent"} <= d.keys()
-print(f"validated TV input detector: {len(x["inputs"])} DVB class records")
+print(f"validated TV input detector: {len(x['inputs'])} DVB class records")
 PY
 echo "TV input abstraction tests passed"

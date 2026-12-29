@@ -17,6 +17,6 @@ assert isinstance(x["cards"],list)
 for card in x["cards"]:
     assert {"path","name","resource_counts","connectors"} <= card.keys()
     assert isinstance(card["connectors"],list)
-print(f"validated DRM probe: {len(x["cards"])} card records")
+print(f"validated DRM probe: {len(x['cards'])} card records")
 PY
 echo "DRM KMS probe tests passed"

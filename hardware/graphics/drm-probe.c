@@ -2,8 +2,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/drm.h>
-#include <linux/drm_mode.h>
+#include <libdrm/drm.h>
+#include <libdrm/drm_mode.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -18,11 +18,17 @@ static void dump_connector(int fd,unsigned int cid,int *first_connector){
     if(ioctl(fd,DRM_IOCTL_MODE_GETCONNECTOR,&c)<0)return;
     struct drm_mode_modeinfo *modes=c.count_modes?calloc(c.count_modes,sizeof(*modes)):NULL;
     uint32_t *encoders=c.count_encoders?calloc(c.count_encoders,sizeof(*encoders)):NULL;
+    const uint32_t mode_capacity = c.count_modes;
+    if ((c.count_modes && !modes) || (c.count_encoders && !encoders)) {
+        free(modes);
+        free(encoders);
+        return;
+    }
     c.modes_ptr=(uintptr_t)modes;c.encoders_ptr=(uintptr_t)encoders;
-    if(ioctl(fd,DRM_IOCTL_MODE_GETCONNECTOR,&c)<0){free(modes);free(encoders);return;}
+    if(ioctl(fd,DRM_IOCTL_MODE_GETCONNECTOR,&c)<0 || c.count_modes > mode_capacity){free(modes);free(encoders);return;}
     if(!*first_connector) putchar(',');
     *first_connector=0;
-    printf("{\"id\":%u,\"type\":",c.connector_type);esc(conn_name(c.connector_type));
+    printf("{\"id\":%u,\"type\":",c.connector_id);esc(conn_name(c.connector_type));
     printf(",\"type_id\":%u,\"connection\":%u,\"mm_width\":%u,\"mm_height\":%u,\"modes\":[",c.connector_type_id,c.connection,c.mm_width,c.mm_height);
     for(uint32_t i=0;i<c.count_modes;i++){if(i)putchar(',');printf("{\"name\":");esc(modes[i].name);printf(",\"width\":%u,\"height\":%u,\"refresh\":%u}",modes[i].hdisplay,modes[i].vdisplay,modes[i].vrefresh);}
     printf("]}");free(modes);free(encoders);
@@ -34,8 +40,18 @@ static int dump_card(const char *path,const char *name,int *first_card){
     uint32_t *crtcs=r.count_crtcs?calloc(r.count_crtcs,sizeof(*crtcs)):NULL;
     uint32_t *connectors=r.count_connectors?calloc(r.count_connectors,sizeof(*connectors)):NULL;
     uint32_t *encoders=r.count_encoders?calloc(r.count_encoders,sizeof(*encoders)):NULL;
+    const uint32_t connector_capacity = r.count_connectors;
+    if ((r.count_fbs && !fbs) || (r.count_crtcs && !crtcs) ||
+        (r.count_connectors && !connectors) || (r.count_encoders && !encoders)) {
+        free(fbs);
+        free(crtcs);
+        free(connectors);
+        free(encoders);
+        close(fd);
+        return -1;
+    }
     r.fb_id_ptr=(uintptr_t)fbs;r.crtc_id_ptr=(uintptr_t)crtcs;r.connector_id_ptr=(uintptr_t)connectors;r.encoder_id_ptr=(uintptr_t)encoders;
-    if(ioctl(fd,DRM_IOCTL_MODE_GETRESOURCES,&r)<0){free(fbs);free(crtcs);free(connectors);free(encoders);close(fd);return -1;}
+    if(ioctl(fd,DRM_IOCTL_MODE_GETRESOURCES,&r)<0 || r.count_connectors > connector_capacity){free(fbs);free(crtcs);free(connectors);free(encoders);close(fd);return -1;}
     if(!*first_card) putchar(',');
     *first_card=0;
     printf("{\"path\":");esc(path);printf(",\"name\":");esc(name);printf(",\"resource_counts\":{\"framebuffers\":%u,\"crtcs\":%u,\"connectors\":%u,\"encoders\":%u},\"connectors\":[",r.count_fbs,r.count_crtcs,r.count_connectors,r.count_encoders);
@@ -43,7 +59,7 @@ static int dump_card(const char *path,const char *name,int *first_card){
     printf("]}");free(fbs);free(crtcs);free(connectors);free(encoders);close(fd);return 0;
 }
 int main(void){
-    DIR *d=opendir("/sys/class/drm");if(!d){printf("{\"available\":false,\"cards\":[]}\n");return 0;}
+    DIR *d=opendir("/sys/class/drm");if(!d){printf("{\"available\":false,\"cards\":[],\"accessible_cards\":false}\n");return 0;}
     printf("{\"available\":true,\"cards\":[");struct dirent *e;int first_card=1;int found=0;
     while((e=readdir(d))){if(strncmp(e->d_name,"card",4)!=0)continue;const char *p=e->d_name+4;if(!*p)continue;int digits=1;for(const char *q=p;*q;q++)if(*q<'0'||*q>'9'){digits=0;break;}if(!digits)continue;char path[128];int n=snprintf(path,sizeof(path),"/dev/dri/%s",e->d_name);if(n<0||(size_t)n>=sizeof(path))continue;if(dump_card(path,e->d_name,&first_card)==0)found=1;}
     closedir(d);printf("],\"accessible_cards\":%s}\n",found?"true":"false");return 0;

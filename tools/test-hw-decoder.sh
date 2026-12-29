@@ -15,6 +15,6 @@ x=json.load(open(sys.argv[1],encoding="utf-8"))
 assert {"available","codec","fourcc","devices","selected"} <= x.keys()
 assert x["codec"]=="h264" and x["fourcc"]=="h264" and isinstance(x["devices"],list)
 assert x["selected"] == bool(x["devices"])
-print(f"validated V4L2 hardware decoder selector: {len(x["devices"])} compatible H.264 devices")
+print(f"validated V4L2 hardware decoder selector: {len(x['devices'])} compatible H.264 devices")
 PY
 echo "Hardware video decoder session tests passed"

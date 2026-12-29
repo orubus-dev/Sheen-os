@@ -1,10 +1,11 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
-#include <linux/drm.h>
+#include <libdrm/drm.h>
 #include "sheen/android-graphics.h"
 
 int sheen_android_graphics_validate(const sheen_android_buffer *b){

@@ -14,6 +14,6 @@ import json,sys
 x=json.load(open(sys.argv[1],encoding="utf-8"))
 assert {"available","gpus"} <= x.keys() and isinstance(x["gpus"],list)
 for g in x["gpus"]: assert {"device_id","class_code","vendor","device","driver"} <= g.keys()
-print(f"validated GPU detector: {len(x["gpus"])} GPU records")
+print(f"validated GPU detector: {len(x['gpus'])} GPU records")
 PY
 echo "GPU detection tests passed"
